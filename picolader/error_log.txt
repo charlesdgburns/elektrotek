@@ -1,0 +1,10 @@
+Errors 
+[ERR] display: Display connection failed. Check SDA pin GP4, SCL pin GP5, power, and ground. Original error: [Errno 110] ETIMEDOUT
+'NoneType' object has no attribute 'fill'
+[OK], Temp, 4817
+'NoneType' object has no attribute 'fill'
+[OK], Vbat, 48603
+'NoneType' object has no attribute 'fill'
+[OK], Ibat, 0
+'NoneType' object has no attribute 'fill'
+ 

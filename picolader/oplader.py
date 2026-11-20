@@ -1,0 +1,151 @@
+"""Her gemmer vi en masse konversioner fra vores målte inputs til de tal, vi er intereserret i."""
+
+# imports
+from machine import ADC, PWM, Pin, I2C
+from utime import ticks_diff, ticks_ms, sleep
+
+# global variables/indstillinger
+U16_MAX = 65535 # dette tal skal bruges en del til konvertering fra readout til målinger
+
+INTERVAL_HZ = 1 # 50Hz opdatering af display
+TEMP_HISTORY_SIZE = 100
+
+BAT_I_ADC = ADC(26)
+BAT_V_ADC = ADC(27)
+TEMP_ADC = ADC(28)
+
+OPLADER_PWM = PWM(10, freq=100, duty_u16=0) # en 100Hz PWM som starter med nul output.
+MAX_OPLADE_DUTY_CYCLE =  1.05/1.63*U16_MAX #batteriet må max lade med 1.05A, men laderen kan levere op til 1.63A*duty_cycle. Tallet 65535 er max i u16. 
+
+
+#grænser for opladning af batteriet
+EMPTY_V_BAT = 7.0 # hvis vi måler en spænding højere end dette, antager vi at der ikke er batterier i.
+MAX_V_BAT = 6.0 # Batterier fuldt opladt
+MAX_C_TEMP = 50 # hvis vi måler mere end 50 grader, så stopper vi opladningen.
+MAX_DELTA_TEMP = 1 #hvis vi måler en højere temperaturændring end 1 C i minuttet, så stopper vi opladningen
+
+# Når vi måler delta_temp, kan vi justere lidt på visse parametre:
+delta_temp = 0 #starter med en forskel på nul
+TEMP_LIST = [] #og en tom liste
+N_TEMP_MEASURES = 60
+
+# For at få bedre mål, så foretager vi noget smoothing
+MIN_ALPHA = 2/(60*INTERVAL_HZ+1) #smoothing alpha with centre of mass at a 1 minute window
+LAST_C_TEMP = None
+LAST_V_BAT = None
+LAST_I_BAT = None
+
+
+## Funktioner
+
+def get_readouts(temp_adc = TEMP_ADC, bat_i_adc = BAT_I_ADC, bat_v_adc = BAT_V_ADC)-> tuple[float,float,float]:
+    """En funktion der aflæser de målinger vi er interesseret i, fra Picoen.
+
+    Args:
+        temp_adc:  (ADC class), svarende til Temp output. Default TEMP_ADC.
+        bat_i_adc: (ADC class), svarende til Ibat output.  Default BAT_I_ADC.
+        bat_v_adc: (ADC class), svarende til Vbat output. Default BAT_V_ADC.
+
+    Returns:
+        (C_temp, I_bat, V_pat)
+    """
+    # 1. vi måler temperaturen:
+    Temperature_Vout = temp_adc.read_u16()*3.3 / U16_MAX
+    C_temp = (Temperature_Vout-0.291)/0.032 #konverter fra volt til celsius
+    # 2. strøm på batteriet
+    Current_Vout = bat_i_adc.read_u16()* 3.3 / U16_MAX
+    I_bat = (Current_Vout/4.3)/0.47
+    # 3. spænding på batteriet
+    # vi skal slukke for strøm mens vi måler spænding
+    duty_u16 = OPLADER_PWM.duty_u16()
+    OPLADER_PWM.duty_u16(0)
+    sleep(0.05) # vi skal lige vente på, at signalet når batteriladeren.
+    Battery_Vout = bat_v_adc.read_u16()*3.3/U16_MAX
+    V_bat = Battery_Vout/(1800/4700) # spænding over batteriet 
+    OPLADER_PWM.duty_u16(duty_u16)
+    return C_temp, I_bat, V_bat
+
+def smooth_measures(C_temp, I_bat, V_bat):
+    global LAST_C_TEMP, LAST_I_BAT, LAST_V_BAT
+    if LAST_C_TEMP == None or LAST_I_BAT == None or LAST_V_BAT == None:
+        LAST_C_TEMP, LAST_I_BAT, LAST_V_BAT = get_readouts()
+    C_temp = LAST_C_TEMP*MIN_ALPHA + C_temp*(1-MIN_ALPHA)
+    I_bat = LAST_I_BAT*MIN_ALPHA + I_bat*(1-MIN_ALPHA)
+    V_bat = LAST_V_BAT*MIN_ALPHA + V_bat*(1-MIN_ALPHA)
+    #og så opdater de globale variabler
+    LAST_C_TEMP = C_temp
+    LAST_I_BAT = I_bat
+    LAST_V_BAT = V_bat
+    return C_temp, I_bat, V_bat
+
+def measure_d_temp(last_C_temp:float, temp_list:list = TEMP_LIST)->float:
+    """Tager et gennemsnit af målinger på temperatur, og måler derefter forskellen.
+    Args:
+        last_C_temp: float(), seneste måling af temperatur
+        temp_list: list(), liste af temperatur målinger
+    Returns:
+        delta_temp: float(), estimat af temperatur forskel i grader/min
+    """
+    if TEMP_LIST == []: #hvis der ikke er taget målinger endnu, så tager vi lige N i streg
+        for each_measure in range(N_TEMP_MEASURES):
+            Temp, _, _ = get_readouts()
+            TEMP_LIST.append(Temp)
+    
+    # vi skal huske at opdatere listen (så vi altid kun gemmer de sidste N målinger)
+    TEMP_LIST.pop(0) #vi fjerner den ældste måling
+    TEMP_LIST.append(last_C_temp) # vi tilføjer den nyeste måling
+
+    # nu checker vi lige at vi stadig har det rigtige antal målinger
+    N = len(temp_list) 
+    assert N == N_TEMP_MEASURES #antal målinger, N, skal gerne stemme overens med N_TEMP_MEASURES
+
+    midpoint = N // 2
+    first_half_temp = sum(temp_list[:midpoint]) / midpoint
+    second_half_temp = sum(temp_list[midpoint:]) / (N - midpoint)
+    delta_temp = second_half_temp - first_half_temp #dette mål er i grader per N/2 * INTERVAL_SECONDS sekunder
+    interval_minutes = (N / INTERVAL_HZ) / 60 # konverter interval længde fra sekunder til minutter
+    return delta_temp / interval_minutes #vi konverterer til grader / minut.
+
+#initialise a few charging variables
+charging_start_ms = None
+time_s = 0
+
+def update():
+    global time_s, start_ms
+    # nu skal vi faktisk bruge målingerne til at styre batteriopladningen
+    try:
+        C_temp, I_bat, V_bat = get_readouts()
+        C_temp, I_bat, V_bat = smooth_measures(C_temp, I_bat, V_bat)
+        d_temp = measure_d_temp(C_temp)
+        print(C_temp, d_temp, I_bat, V_bat)
+        
+        status = "STOPPET"
+        pct_bat = 0
+        
+        if V_bat > EMPTY_V_BAT: #der mangler et eller flere batterier i opladeren. Den måler 8.6V
+            status = "Indsaet batteri"
+    
+        if V_bat < EMPTY_V_BAT and C_temp<MAX_C_TEMP and d_temp<1: # først checke at der sidder batterier i
+            status = "Oplader"
+            if time_s == 0:
+                start_ms = ticks_ms() 
+            time_s = ticks_diff(ticks_ms(), start_ms) / 1000
+            OPLADER_PWM.duty_u16(int(MAX_OPLADE_DUTY_CYCLE))
+            pct_bat = V_bat/MAX_V_BAT*100
+            
+        if C_temp>MAX_C_TEMP or d_temp>1 or (V_bat>MAX_V_BAT and V_bat<EMPTY_V_BAT):
+            OPLADER_PWM.duty_u16(0) #stop opladning
+            # vent 1 sekund og dobbelt-tjek igen
+            sleep(1)
+            C_temp, I_bat, V_bat = get_readouts()
+            if C_temp>MAX_C_TEMP or d_temp>1 or (V_bat>MAX_V_BAT and V_bat<EMPTY_V_BAT):
+                status = "FULDT OPLADET"
+                pct_bat = 100
+    except KeyboardInterrupt: #CTRL+C input, hvis Pico er koblet til PC.
+        OPLADER_PWM.duty_u16(0) #stop opladning
+        print("Logging stopped.")
+    except Exception as e:
+        OPLADER_PWM.duty_u16(0) #stop opladning
+        print(e)
+        
+    return status, C_temp, V_bat, I_bat, pct_bat, time_s
