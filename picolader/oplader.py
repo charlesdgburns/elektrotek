@@ -123,8 +123,6 @@ def update():
             status = "Indsaet batteri"
     
         if V_bat < EMPTY_V_BAT and C_temp<MAX_C_TEMP and d_temp<1: # først checke at der sidder batterier i
-            #start opladning
-            OPLADER_PWM.duty_u16(1.0) #start opladning
             status = "Oplader"
             #her skal vi måle oplade-tiden. 
             if time_s == 0:
@@ -133,7 +131,7 @@ def update():
             time_delta = new_time_s - time_s
             Wh_bat += (time_delta/3600)*I_bat*V_bat
             time_s = new_time_s
-            OPLADER_PWM.duty_u16(int(0.9*MAX_OPLADE_DUTY_CYCLE))
+            OPLADER_PWM.duty_u16(int(MAX_OPLADE_DUTY_CYCLE))
             pct_bat = V_bat/MAX_V_BAT*100
             
         if C_temp>MAX_C_TEMP or d_temp>1 or (V_bat>MAX_V_BAT and V_bat<EMPTY_V_BAT):
