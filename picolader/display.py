@@ -33,14 +33,15 @@ def initialize():
             "SCL pin GP5, power, and ground. Original error: {}".format(error)
         )
 
-def tests(msg):
+def tests(status, msg):
     '''Funktion til display af test beskeder'''
     display.fill(0)
-    display.text(f"{msg}", 0, 0)
+    display.text(f"{status}", 0, 0)
+    display.text(f"{msg}", 0, 30)
     display.show()
     sleep_ms(500)
 
-def update(status, Temp=26.3, Vbat=6.9, Ibat=0.9, procent=83, tid=23):
+def update(status, Temp=26.3, Vbat=6.9, Ibat=0.9, procent=83, Wh = 24, tid=23):
     """Args: 
     status: str()
     Temp: float()
@@ -51,8 +52,10 @@ def update(status, Temp=26.3, Vbat=6.9, Ibat=0.9, procent=83, tid=23):
     display.fill(0)
     display.text("{}".format(status), 0, 0)
     _draw_charge_bar(procent)
-    display.text("Temp  Vbat  Ibat", 0, 30)
-    display.text("{:.0f}C   {:.1f}V  {:.1f}A".format(Temp, Vbat, Ibat), 0, 40)
+    display.text("{:.1f}m {:.1f}W {:.1f}Wh".format(tid/60, Vbat*Ibat, Wh), 0, 25)
+
+    display.text("Temp  Vbat  Ibat", 0, 40)
+    display.text("{:.0f}C   {:.1f}V  {:.1f}A".format(Temp, Vbat, Ibat), 0, 50)
     display.show()
     sleep_ms(500)
     

@@ -16,10 +16,10 @@ TEMP_ADC = ADC(28)
 
 OPLADER_PWM = PWM(10, freq=100, duty_u16=0) # en 100Hz PWM som starter med nul output.
 MAX_OPLADE_DUTY_CYCLE =  1.05/1.63*U16_MAX #batteriet må max lade med 1.05A, men laderen kan levere op til 1.63A*duty_cycle. Tallet 65535 er max i u16. 
-
+BAT_AMPERE = 1.050
 
 #grænser for opladning af batteriet
-EMPTY_V_BAT = 7.0 # hvis vi måler en spænding højere end dette, antager vi at der ikke er batterier i.
+EMPTY_V_BAT = 7.0 # hvis vi måler en spænding højere end dette, cirka 8.6V, antager vi at der ikke er batterier i.
 MAX_V_BAT = 6.0 # Batterier fuldt opladt
 MAX_C_TEMP = 50 # hvis vi måler mere end 50 grader, så stopper vi opladningen.
 MAX_DELTA_TEMP = 1 #hvis vi måler en højere temperaturændring end 1 C i minuttet, så stopper vi opladningen
@@ -106,17 +106,15 @@ def measure_d_temp(last_C_temp:float, temp_list:list = TEMP_LIST)->float:
     interval_minutes = (N / INTERVAL_HZ) / 60 # konverter interval længde fra sekunder til minutter
     return delta_temp / interval_minutes #vi konverterer til grader / minut.
 
-charging_start_ms = None
 time_s = 0
-
+Wh_bat = 0
 def update():
-    global time_s, start_ms
+    global time_s, start_ms, Wh_bat
     # nu skal vi faktisk bruge målingerne til at styre batteriopladningen
     try:
         C_temp, I_bat, V_bat = get_readouts()
         C_temp, I_bat, V_bat = smooth_measures(C_temp, I_bat, V_bat)
         d_temp = measure_d_temp(C_temp)
-        print(C_temp, d_temp, I_bat, V_bat)
         
         status = "STOPPET"
         pct_bat = 0
@@ -125,10 +123,16 @@ def update():
             status = "Indsaet batteri"
     
         if V_bat < EMPTY_V_BAT and C_temp<MAX_C_TEMP and d_temp<1: # først checke at der sidder batterier i
+            #start opladning
+            OPLADER_PWM.duty_u16(1.0) #start opladning
             status = "Oplader"
+            #her skal vi måle oplade-tiden. 
             if time_s == 0:
                 start_ms = ticks_ms() 
-            time_s = ticks_diff(ticks_ms(), start_ms) / 1000
+            new_time_s =  ticks_diff(ticks_ms(), start_ms) /1000
+            time_delta = new_time_s - time_s
+            Wh_bat += (time_delta/3600)*I_bat*V_bat
+            time_s = new_time_s
             OPLADER_PWM.duty_u16(int(0.9*MAX_OPLADE_DUTY_CYCLE))
             pct_bat = V_bat/MAX_V_BAT*100
             
@@ -140,6 +144,7 @@ def update():
             if C_temp>MAX_C_TEMP or d_temp>1 or (V_bat>MAX_V_BAT and V_bat<EMPTY_V_BAT):
                 status = "FULDT OPLADET"
                 pct_bat = 100
+        
     except KeyboardInterrupt: #CTRL+C input, hvis Pico er koblet til PC.
         OPLADER_PWM.duty_u16(0) #stop opladning
         print("Logging stopped.")
@@ -147,4 +152,4 @@ def update():
         OPLADER_PWM.duty_u16(0) #stop opladning
         print(e)
         
-    return status, C_temp, V_bat, I_bat, pct_bat, time_s
+    return status, C_temp, V_bat, I_bat, Wh_bat, pct_bat, time_s

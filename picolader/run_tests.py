@@ -34,12 +34,11 @@ def run_tests()->tuple[bool,str]:
     errors = ""
     for each_test in test_list:
         test_result, test_msg = each_test #hvert test outputter True/False, str()
-        print(test_msg)
         tests_passed+=test_result # ligger nul eller 1 til.
         errors+=f"{test_msg}\n"
         test_status = f"[{tests_passed}/{len(test_list)}] tests pass"
         try:
-            display.tests(test_status)
+            display.tests(test_status, test_msg)
         except Exception as e:
             errors+=f"{e}\n"
             print(e)
