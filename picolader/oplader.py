@@ -106,7 +106,6 @@ def measure_d_temp(last_C_temp:float, temp_list:list = TEMP_LIST)->float:
     interval_minutes = (N / INTERVAL_HZ) / 60 # konverter interval længde fra sekunder til minutter
     return delta_temp / interval_minutes #vi konverterer til grader / minut.
 
-#initialise a few charging variables
 charging_start_ms = None
 time_s = 0
 
@@ -130,7 +129,7 @@ def update():
             if time_s == 0:
                 start_ms = ticks_ms() 
             time_s = ticks_diff(ticks_ms(), start_ms) / 1000
-            OPLADER_PWM.duty_u16(int(MAX_OPLADE_DUTY_CYCLE))
+            OPLADER_PWM.duty_u16(int(0.9*MAX_OPLADE_DUTY_CYCLE))
             pct_bat = V_bat/MAX_V_BAT*100
             
         if C_temp>MAX_C_TEMP or d_temp>1 or (V_bat>MAX_V_BAT and V_bat<EMPTY_V_BAT):
