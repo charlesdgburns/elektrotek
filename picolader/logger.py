@@ -33,16 +33,17 @@ class Logger:
         # Her starter vi filen
         if self.datafile not in os.listdir():
             with open(self.datafile, "w") as file:
-                file.write("Time, C_temp, V_bat, I_bat, Wh_bat\n")
+                file.write("Time,C_temp,V_bat,V_charge,I_bat,Wh_bat,d_temp,status,stop_reason,W\n")
         # Vi laver en error_log.txt fil til fejlkoder som ikke kan vises på displayet
         self.error_file = "error_log.txt"
         with open(self.error_file, "w") as file:
             file.write("Errors \n")
                 
 
-    def write_data(self, elapsed_s, C_temp, V_bat, I_bat, Wh_bat):
+    def write_data(self, elapsed_s, C_temp, V_bat, V_charge, I_bat, Wh_bat, d_temp, status, stop_reason, W):
         """ Her skriver vi en ny linje ned i datafilen"""
-        line = "{:.1f},{:.3f},{:.3f},{:.3f},{:.3f}\n".format(elapsed_s, C_temp, V_bat, I_bat, Wh_bat)
+        line = "{:.1f},{:.3f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{},{},{:.6f}\n".format(
+            elapsed_s, C_temp, V_bat, V_charge, I_bat, Wh_bat, d_temp, status, stop_reason, W)
         with open(self.datafile, "a") as file:  
             file.write(line)
             

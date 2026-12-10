@@ -1,0 +1,9 @@
+# Regenerable notebook reports and exploratory tool environments.
+data_reports/
+.analysis_tools/
+
+# Python and Jupyter caches.
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+

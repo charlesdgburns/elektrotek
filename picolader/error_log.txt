@@ -1,10 +1,6 @@
 Errors 
-[ERR] display: Display connection failed. Check SDA pin GP4, SCL pin GP5, power, and ground. Original error: [Errno 5] EIO
-'NoneType' object has no attribute 'fill'
-[OK], Temp, 36440
-'NoneType' object has no attribute 'fill'
-[OK], Vbat, 40970
-'NoneType' object has no attribute 'fill'
-[OK], Ibat, 0
-'NoneType' object has no attribute 'fill'
+[OK] display
+[OK], Temp, 23509
+[OK], Vbat, 38601
+[OK], Ibat, 816
  
